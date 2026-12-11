@@ -52,10 +52,10 @@ jobs:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: "1.97.1"
+          toolchain: "nightly-2026-12-10"
           components: rustfmt
       - name: rustfmt
-        run: cargo fmt --all -- --check
+        run: cargo +nightly-2026-12-10 fmt --all -- --check
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
