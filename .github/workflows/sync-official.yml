@@ -35,6 +35,7 @@ jobs:
           cp scripts/apply-agent-api.py "$RUNNER_TEMP/apply-agent-api.py"
           files=(
             "BUILD-WINDOWS.md"
+            "extra/community/wechat-group-2026-11-24.jpg"
             ".github/workflows/build-windows-custom.yml"
             ".github/workflows/sync-official.yml"
             "pebrel_app/src/ai_memory.rs"
@@ -87,7 +88,7 @@ jobs:
           cargo fmt --all
           cargo fmt --all -- --check
           cargo metadata --locked --no-deps --format-version 1 > /dev/null
-          cargo test -p pebrel --lib --locked ai_chat::tests --no-fail-fast
+          cargo test -p pebrel --bin pebrel --locked ai_chat::tests --no-fail-fast
 
       - name: Commit imported official source
         shell: bash
