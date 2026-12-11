@@ -123,14 +123,24 @@ edit("pebrel_app/src/gpui_shell/settings_pane/agents.rs",
                     .ghost()
                     .small()
                     .label("API")
-                    .tooltip("Configure this Agent's API provider")
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                    .tooltip("Open this Agent's API provider editor")
+                    .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
                         this.provider_ui.agent = agent;
-                        this.provider_ui.editing = None;
                         this.active_section = 3;
                         this.provider_status = None;
-                        this.provider_codex_confirm = None;
+                        let provider_id = this.provider_store
+                            .cli_active
+                            .get(agent.slug())
+                            .cloned()
+                            .or_else(|| this.provider_store.providers.iter()
+                                .find(|provider| provider.agent_kind() == agent)
+                                .map(|provider| provider.id.clone()));
+                        if let Some(id) = provider_id {
+                            this.select_provider(id, window, cx);
+                        } else {
+                            this.add_provider(window, cx);
+                        }
                         cx.notify();
                     })),
             )
