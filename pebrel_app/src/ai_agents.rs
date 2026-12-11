@@ -54,10 +54,11 @@ pub enum AgentKind {
     Trae,
     CodeBuddy,
     CommandCode,
+    Dsh,
 }
 
 impl AgentKind {
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 29] = [
         Self::Claude,
         Self::Codex,
         Self::Gemini,
@@ -86,6 +87,7 @@ impl AgentKind {
         Self::Trae,
         Self::CodeBuddy,
         Self::CommandCode,
+        Self::Dsh,
     ];
 
     pub fn slug(self) -> &'static str {
@@ -118,6 +120,7 @@ impl AgentKind {
             Self::Trae => "trae-cli",
             Self::CodeBuddy => "codebuddy",
             Self::CommandCode => "command-code",
+            Self::Dsh => "dsh",
         }
     }
 
@@ -151,6 +154,7 @@ impl AgentKind {
             Self::Trae => "Trae CLI",
             Self::CodeBuddy => "CodeBuddy Code",
             Self::CommandCode => "Command Code",
+            Self::Dsh => "DeepSeek Harness",
         }
     }
 
@@ -194,6 +198,7 @@ impl AgentKind {
             Self::CodeBuddy => &["codebuddy", "cbc", "codebuddy-code", "codebuddy-lowmem"],
             // The package's `cmd` bin is omitted: it is the Windows Command Prompt.
             Self::CommandCode => &["command-code", "commandcode", "cmdc"],
+            Self::Dsh => &["dsh"],
         }
     }
 
@@ -224,10 +229,8 @@ impl AgentKind {
                 _ => None,
             };
         }
-        let mut tokens = command
-            .split_whitespace()
-            .map(|token| token.trim_matches(['"', '\'']))
-            .filter(|token| !token.is_empty());
+        let words = crate::shell_command::words(command)?;
+        let mut tokens = words.iter().map(String::as_str);
         let mut launcher = tokens.next()?;
         if launcher == "&" {
             launcher = tokens.next()?;
@@ -237,9 +240,14 @@ impl AgentKind {
         }
 
         if launcher_stem(launcher) == "env" {
-            launcher = tokens
-                .by_ref()
-                .find(|token| !token.starts_with('-') && !is_env_assignment(token))?;
+            loop {
+                launcher = tokens.next()?;
+                if matches!(launcher, "-u" | "--unset" | "-C" | "--chdir") {
+                    tokens.next()?;
+                } else if !launcher.starts_with('-') && !is_env_assignment(launcher) {
+                    break;
+                }
+            }
         }
         if let Some(agent) = Self::parse(launcher) {
             return Some(agent);
@@ -247,13 +255,59 @@ impl AgentKind {
         if !is_agent_interpreter(launcher) {
             return None;
         }
-
-        tokens
-            .filter(|token| !token.starts_with('-'))
-            // The prewarm helper also lives inside the codebuddy-code package;
-            // its parent directory alone must not identify it as a live CLI.
-            .filter(|token| launcher_stem(token) != "cbc-prewarm")
-            .find_map(|token| token.split(['/', '\\']).find_map(Self::parse))
+        let interpreter = launcher_stem(launcher);
+        let entry = loop {
+            let token = tokens.next()?;
+            if matches!(token, "-e" | "--eval" | "-c" | "--command" | "--print")
+                || matches!(interpreter.as_str(), "npm" | "pnpm" | "yarn")
+                    && matches!(token, "run" | "run-script")
+            {
+                return None;
+            }
+            if matches!(
+                token,
+                "-r" | "--require"
+                    | "--import"
+                    | "--loader"
+                    | "--package"
+                    | "-p"
+                    | "--prefix"
+                    | "--cwd"
+                    | "-W"
+                    | "-X"
+            ) {
+                tokens.next()?;
+            } else if !token.starts_with('-')
+                && !(matches!(
+                    interpreter.as_str(),
+                    "npm" | "pnpm" | "yarn" | "bun" | "uv" | "pipx" | "deno"
+                ) && matches!(token, "exec" | "x" | "dlx" | "run" | "tool"))
+            {
+                break token;
+            }
+        };
+        if launcher_stem(entry) == "cbc-prewarm" {
+            return None;
+        }
+        if let Some(agent) = Self::parse(entry) {
+            return Some(agent);
+        }
+        if entry.strip_prefix("@deepseek-ai/dsh@").is_some_and(|version| !version.is_empty()) {
+            return Some(Self::Dsh);
+        }
+        let components = entry.split(['/', '\\']).collect::<Vec<_>>();
+        components.windows(2).find_map(|pair| {
+            let package = matches!(
+                pair[0],
+                "node_modules"
+                    | "@openai"
+                    | "@anthropic-ai"
+                    | "@google"
+                    | "@tencent-ai"
+                    | "@deepseek-ai"
+            );
+            package.then(|| Self::parse(pair[1])).flatten()
+        })
     }
 
     /// Shell-safe resume command. Session ids are untrusted hook/file input,
@@ -289,6 +343,7 @@ impl AgentKind {
             | Self::Trae => return None,
             Self::Kimi => format!("kimi --session {session_id}"),
             Self::CommandCode => format!("command-code --resume {session_id}"),
+            Self::Dsh => format!("dsh --profile tui --resume {session_id}"),
         })
     }
 
@@ -306,6 +361,8 @@ impl AgentKind {
             Self::Kimi => Some("kimi".to_owned()),
             Self::CommandCode => Some("command-code".to_owned()),
             Self::Hermes => Some("hermes".to_owned()),
+            // 官方启动器按 profile 选择界面；终端入口使用 dsh-tui 的安装约定。
+            Self::Dsh => Some("dsh --profile tui".to_owned()),
             _ => None,
         }
     }
@@ -1044,6 +1101,41 @@ mod tests {
     }
 
     #[test]
+    fn dsh_cli_entry_points_and_tui_launches() {
+        for executable in ["dsh", "DSH.CMD", r"C:\tools\dsh.ps1", "/usr/local/bin/dsh"] {
+            assert_eq!(AgentKind::parse(executable), Some(AgentKind::Dsh), "{executable}");
+        }
+        for command in [
+            "dsh web",
+            "dsh --profile tui",
+            "dsh --profile custom --resume session-1",
+            "npx --yes @deepseek-ai/dsh --profile tui",
+            "npx @deepseek-ai/dsh@0.2.2-rc.5 --profile tui",
+            "npm exec @deepseek-ai/dsh -- --profile tui",
+            "node /opt/node_modules/@deepseek-ai/dsh/lib/bin.js --profile tui",
+            r"node.exe C:\npm\node_modules\@deepseek-ai\dsh\lib\bin.js --profile tui",
+        ] {
+            assert_eq!(AgentKind::parse_command(command), Some(AgentKind::Dsh), "{command}");
+        }
+        for command in [
+            "dsh-helper",
+            "cat dsh.md",
+            "npx @tomowang/dsh-tui",
+            "npx @deepseek-ai/dsh-base",
+            "node server.js",
+        ] {
+            assert_eq!(AgentKind::parse_command(command), None, "{command}");
+        }
+        assert_eq!(AgentKind::Dsh.start_command().as_deref(), Some("dsh --profile tui"));
+        assert_eq!(
+            AgentKind::Dsh.resume_command("session-1").as_deref(),
+            Some("dsh --profile tui --resume session-1")
+        );
+        assert_eq!(AgentKind::Dsh.resume_command("session; calc"), None);
+        assert_eq!(AgentKind::Dsh.fork_command("session-1"), None);
+    }
+
+    #[test]
     fn codebuddy_entry_points_identify_the_cli_without_claiming_its_helper() {
         for command in [
             "codebuddy",
@@ -1145,6 +1237,37 @@ mod tests {
         assert_eq!(AgentKind::parse_command("uvx aider-chat"), Some(AgentKind::Aider));
         assert_eq!(AgentKind::parse_command("cat codex.md"), None);
         assert_eq!(AgentKind::parse_command("node server.js"), None);
+    }
+
+    #[test]
+    fn interpreter_arguments_do_not_become_foreground_agents() {
+        for command in [
+            "node server.js --output /work/codex/results.json",
+            "python3 report.py claude",
+            "node --eval 'codex'",
+            "python3 -c 'claude'",
+            "npm run codex",
+            "node /home/codex/server.js",
+        ] {
+            assert_eq!(AgentKind::parse_command(command), None, "{command}");
+        }
+        for command in ["node --require codex server.js", "node --import claude server.js"] {
+            assert_eq!(AgentKind::parse_command(command), None, "{command}");
+        }
+        assert_eq!(AgentKind::parse_command("env -u DEBUG codex"), Some(AgentKind::Codex));
+    }
+
+    #[test]
+    fn quoted_agent_launches_preserve_paths_and_empty_arguments() {
+        for command in [
+            r#""C:\Program Files\Claude\claude.exe" --resume thread"#,
+            r#"& 'C:\Program Files\nodejs\node.exe' 'C:\npm packages\@anthropic-ai\claude-code\cli.js'"#,
+            r#"node '/opt/My Tools/@anthropic-ai/claude-code/cli.js'"#,
+        ] {
+            assert_eq!(AgentKind::parse_command(command), Some(AgentKind::Claude), "{command}");
+        }
+        assert_eq!(AgentKind::parse_command("node '' codex"), None);
+        assert_eq!(AgentKind::parse_command("codex && echo done"), None);
     }
 
     #[test]
