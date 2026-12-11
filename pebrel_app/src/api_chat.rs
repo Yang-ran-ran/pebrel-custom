@@ -59,9 +59,7 @@ pub(crate) enum ApiChatConfigError {
 
 /// Resolve the OpenAI-compatible chat-completions endpoint for a provider.
 /// Providers marked as full URLs are treated as an explicit endpoint override.
-pub(crate) fn chat_completions_url(
-    provider: &AiProvider,
-) -> Result<String, ApiChatConfigError> {
+pub(crate) fn chat_completions_url(provider: &AiProvider) -> Result<String, ApiChatConfigError> {
     if !provider.kind.uses_openai_protocol() {
         return Err(ApiChatConfigError::UnsupportedProtocol);
     }
@@ -82,9 +80,7 @@ pub(crate) fn chat_completions_url(
         format!("{base}/chat/completions")
     };
 
-    endpoint
-        .parse::<ureq::http::Uri>()
-        .map_err(|_| ApiChatConfigError::InvalidEndpoint)?;
+    endpoint.parse::<ureq::http::Uri>().map_err(|_| ApiChatConfigError::InvalidEndpoint)?;
     Ok(endpoint)
 }
 
@@ -130,9 +126,6 @@ mod tests {
         assert_eq!(chat_completions_url(&provider), Err(ApiChatConfigError::InvalidEndpoint));
 
         let anthropic = AiProvider::preset(ProviderKind::Anthropic, "anthropic");
-        assert_eq!(
-            chat_completions_url(&anthropic),
-            Err(ApiChatConfigError::UnsupportedProtocol)
-        );
+        assert_eq!(chat_completions_url(&anthropic), Err(ApiChatConfigError::UnsupportedProtocol));
     }
 }
