@@ -55,8 +55,7 @@ jobs:
           toolchain: "1.97.1"
           components: rustfmt
       - name: rustfmt
-        # cargo fmt --all checks the pre-existing workspace baseline too; this PR gates its changed Rust files only.
-        run: rustfmt +1.97.1 --check --edition 2024 --config skip_children=true pebrel_app/src/ai_agents.rs pebrel_app/src/main.rs pebrel_app/src/shell_command.rs
+        run: cargo fmt --all -- --check
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
