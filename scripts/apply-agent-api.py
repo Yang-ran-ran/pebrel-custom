@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Strict, idempotent patch for the official Pebrel 2.6.x source."""
 from pathlib import Path
+import re
 
 ROOT = Path.cwd()
 
@@ -96,20 +97,12 @@ edit("pebrel_app/src/gpui_shell/settings_pane/providers.rs",
 # All first-class Agent identities get a provider page.
 view_path = ROOT / "pebrel_app/src/gpui_shell/settings_pane/providers/view.rs"
 view_text = view_path.read_text(encoding="utf-8")
-agent_list = """[
-            AgentKind::Claude,
-            AgentKind::Codex,
-            AgentKind::Gemini,
-            AgentKind::OpenCode,
-            AgentKind::Grok,
-            AgentKind::Pi,
-            AgentKind::Hermes,
-            AgentKind::Kimi,
-        ]"""
+agent_pattern = r"for kind in \[\s*AgentKind::Claude,\s*AgentKind::Codex,\s*AgentKind::Gemini,\s*AgentKind::OpenCode,\s*AgentKind::Grok,\s*AgentKind::Pi,\s*AgentKind::Hermes,\s*AgentKind::Kimi,\s*\] \{"
 if "for kind in AgentKind::ALL {" not in view_text:
-    if view_text.count(agent_list) != 2:
-        raise SystemExit("providers/view.rs: expected two Agent selector lists")
-    view_path.write_text(view_text.replace(agent_list, "AgentKind::ALL"), encoding="utf-8")
+    view_text, replaced = re.subn(agent_pattern, "for kind in AgentKind::ALL {", view_text)
+    if replaced != 2:
+        raise SystemExit(f"providers/view.rs: expected two Agent selector lists, replaced {replaced}")
+    view_path.write_text(view_text, encoding="utf-8")
 edit("pebrel_app/src/gpui_shell/settings_pane/providers/view.rs",
      ".label(language.text(Message::ProvidersSwitch))",
      """.label(if matches!(provider.agent_kind(), AgentKind::Claude | AgentKind::Codex) {
