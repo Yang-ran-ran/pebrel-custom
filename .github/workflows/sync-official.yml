@@ -69,8 +69,9 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/pebrel-official"
           rsync -a --exclude='.git' upstream/ "$RUNNER_TEMP/pebrel-official/"
+          rm -rf upstream
           rsync -a --delete --exclude='.git' "$RUNNER_TEMP/pebrel-official/" ./
-          rm -rf upstream "$RUNNER_TEMP/pebrel-official"
+          rm -rf "$RUNNER_TEMP/pebrel-official"
           cp -a "$CUSTOM_BACKUP/." ./
           python3 "$RUNNER_TEMP/apply-agent-api.py"
           test -f pebrel_app/Cargo.toml
