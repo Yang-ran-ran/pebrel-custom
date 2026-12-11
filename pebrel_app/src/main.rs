@@ -38,7 +38,6 @@ use pebrel_terminal::tty;
 
 mod agent_env;
 mod ai_agents;
-mod api_chat;
 mod ai_assistant;
 mod ai_memory;
 mod ai_hook;
