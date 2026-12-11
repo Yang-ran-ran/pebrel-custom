@@ -55,6 +55,9 @@ jobs:
           toolchain: "nightly-2026-12-10"
           components: rustfmt
       - name: rustfmt
+        env:
+          # Override the workspace rust-toolchain.toml (1.97.1) for nightly-only rustfmt options.
+          RUSTUP_TOOLCHAIN: nightly-2026-12-10
         run: cargo fmt --all -- --check
       - uses: actions/setup-python@v5
         with:
