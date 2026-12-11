@@ -1,0 +1,94 @@
+name: Sync latest official Pebrel source
+
+on:
+  push:
+    branches:
+      - work/latest-official-agent-api
+    paths:
+      - .github/workflows/sync-official.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pebrel-official-sync-work
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout target branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - name: Back up user-specific files and workflow
+        shell: bash
+        run: |
+          set -euo pipefail
+          backup="$RUNNER_TEMP/pebrel-custom-backup"
+          mkdir -p "$backup"
+          files=(
+            "BUILD-WINDOWS.md"
+            ".github/workflows/build-windows-custom.yml"
+            ".github/workflows/sync-official.yml"
+            "pebrel_app/src/ai_memory.rs"
+            "pebrel_app/src/gpui_shell/file_editor/mode_preferences.rs"
+            "pebrel_app/src/gpui_shell/terminal/element/cell_fit.rs"
+            "pebrel_app/src/platform/update_installation/privileged.rs"
+            "architecture/notes/packaging/2026-11-20-manual-windows-custom-build.md"
+            "architecture/notes/pebrel_app/ai_memory/2026-11-20-shared-ai-preferences.md"
+            "architecture/notes/pebrel_app/gpui_shell/file_editor/2026-11-20-per-document-view-mode.md"
+          )
+          for file in "${files[@]}"; do
+            if [[ -f "$file" ]]; then
+              mkdir -p "$backup/$(dirname "$file")"
+              cp -a "$file" "$backup/$file"
+            fi
+          done
+          echo "CUSTOM_BACKUP=$backup" >> "$GITHUB_ENV"
+
+      - name: Checkout official latest source
+        uses: actions/checkout@v4
+        with:
+          repository: Kuddev/pebrel
+          ref: main
+          path: upstream
+          fetch-depth: 1
+          lfs: true
+          submodules: recursive
+
+      - name: Replace source tree with official latest and restore custom files
+        shell: bash
+        run: |
+          set -euo pipefail
+          rsync -a --delete --exclude='.git' upstream/ ./
+          cp -a "$CUSTOM_BACKUP/." ./
+          rm -rf upstream
+          test -f pebrel_app/Cargo.toml
+          test -f pebrel_app/src/ai_hook/protocol.rs
+          grep -q 'AgentHook::Dsh' pebrel_app/src/ai_hook/protocol.rs
+          grep -q '2.6.' pebrel_app/Cargo.toml
+
+      - name: Validate imported workspace and DSH hook integration
+        run: |
+          cargo metadata --locked --no-deps --format-version 1 > /dev/null
+          cargo test -p pebrel --lib --locked ai_hook::protocol::tests --no-fail-fast
+
+      - name: Commit imported official source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Official source is already current."
+            exit 0
+          fi
+          git commit -m "Sync latest official Pebrel source"
+          git push origin "HEAD:$GITHUB_REF_NAME"
