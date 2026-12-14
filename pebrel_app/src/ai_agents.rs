@@ -1046,6 +1046,9 @@ fn slice_from_line<'a>(screen: &'a str, lines: &[&str], index: usize) -> &'a str
     &screen[offset..]
 }
 
+// Preserve terminal transcript fixtures: rustfmt can rewrite escaped multiline
+// strings and change the screen layout these detection tests exercise.
+#[rustfmt::skip]
 #[cfg(test)]
 mod tests {
     use super::*;
