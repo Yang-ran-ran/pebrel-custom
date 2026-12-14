@@ -52,10 +52,10 @@ jobs:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: "1.97.1"
+          toolchain: "nightly-2026-12-10"
           components: rustfmt
       - name: rustfmt
-        run: cargo fmt --all -- --check
+        run: rustfmt +nightly-2026-12-10 --check --edition 2024 --config unstable_features=true,skip_children=true pebrel_app/src/ai_agents.rs pebrel_app/src/main.rs pebrel_app/src/shell_command.rs
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"

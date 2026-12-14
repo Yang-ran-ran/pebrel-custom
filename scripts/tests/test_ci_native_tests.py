@@ -34,7 +34,7 @@ class NativeSuiteTests(unittest.TestCase):
         self.assertIn("python scripts/ci_plan.py", lint)
         self.assertIn('--event-path "$GITHUB_EVENT_PATH"', lint)
         self.assertLess(
-            lint.index("cargo fmt"),
+            lint.index("rustfmt +nightly-2026-12-10 --check"),
             lint.index("Test CI contracts before matrix planning"),
         )
         self.assertLess(
